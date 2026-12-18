@@ -39,7 +39,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import AutoMinorLocator, NullLocator
 
 APP_NAME = "SpectraViewer"
-VERSION_NUMBER = "1.2.0"
+VERSION_NUMBER = "1.2.1"
 AUTHOR = "Hidasi Zsolt"
 YEAR = "2026"
 
@@ -113,6 +113,12 @@ UI_TEXT = {
     "encoding_latin2": "Latin-2 / ISO-8859-2",
     "info_button": "INFO",
     "info_window_title": "INFO",
+    "data_window_title": "Spektrumadatok",
+    "info_tab": "INFO",
+    "acquisition_tab": "MEAS",
+    "acquisition_button": "MEAS",
+    "acquisition_missing_value": "[nincs adat]",
+    "acquisition_no_spectrum": "Nincs betöltött spektrum.",
     "info_no_block": "Ehhez a spektrumhoz nem érhető el INFO-blokk.",
     "info_no_filled_fields": "Az INFO-blokk nem tartalmaz kitöltött mezőket.",
     "axis_wavenumber": "Wavenumber (cm⁻¹)",
@@ -195,7 +201,7 @@ UI_TEXT = {
     "about_window_title": "Névjegy",
     "ok_button": "OK",
     "about_dnd_line": "\t• Drag&Drop – Fájl vagy mappa behúzása az ablakba\n",
-    "about_text": "Verzió: {version} © {author}, {year}\nFejlesztés: {author}, OpenAI\n\nTámogatott spektrumformátumok:\n\t• OPUS (*.0, *.1, …)\n\t• JCAMP-DX (*.dx, *.jdx)\n\t• DPT (*.dpt)\n\nBillentyű- és egérparancsok:\n\t• Ctrl+O – Fájl megnyitása\n\t• Ctrl+Shift+O – Mappa megnyitása\n\t• Bal / jobb nyíl – Előző / következő fájl\n\t• Page Up / Page Down – Ugrás 25 fájllal vissza / előre\n\t• Home / End – Első / utolsó fájl\n\t• Fel / le nyíl – Előző / következő spektrum a DataSeries-ben\n\t• Jobb kattintás a grafikonon – Szálkereszt be-/kikapcsolása\n\t• Ctrl+E – Az aktuális spektrum exportálása JCAMP-DX formátumban\n\t• Ctrl+Shift+E – A spektrum exportálása képként\n\t• Ctrl+Shift+C – A spektrum színének kiválasztása / módosítása\n{dnd_line}\t• F1 – Névjegy\n\nHasználati útmutató: SpectraViewerMan_HU.pdf\n\nA beállításokat a SpectraViewer.ini fájl tárolja. Az alapértelmezett beállítások visszaállításához töröld ezt a fájlt.",
+    "about_text": "Verzió: {version} © {author}, {year}\nFejlesztés: {author}, OpenAI\n\nTámogatott spektrumformátumok:\n\t• OPUS (*.0, *.1, …)\n\t• JCAMP-DX (*.dx, *.jdx)\n\t• DPT (*.dpt)\n\nBillentyű- és egérparancsok:\n\t• Ctrl+O – Fájl megnyitása\n\t• Ctrl+Shift+O – Mappa megnyitása\n\t• Bal / jobb nyíl – Előző / következő fájl\n\t• Page Up / Page Down – Ugrás 25 fájllal vissza / előre\n\t• Home / End – Első / utolsó fájl\n\t• Fel / le nyíl – Előző / következő spektrum a DataSeries-ben\n\t• Jobb kattintás a grafikonon – Szálkereszt be-/kikapcsolása\n\t• Ctrl+E – Az aktuális spektrum exportálása JCAMP-DX formátumban\n\t• Ctrl+Shift+E – A spektrum exportálása képként\n\t• Ctrl+Shift+C – A spektrum színének kiválasztása / módosítása\n\t• Ctrl+I – INFO adatok megnyitása\n\t• Ctrl+M – Mérési adatok (MEAS) megnyitása\n\t• Ctrl+Tab / Ctrl+Shift+Tab – Váltás az adatablak fülei között\n{dnd_line}\t• F1 – Névjegy\n\nHasználati útmutató: SpectraViewerMan_HU.pdf\n\nA beállításokat a SpectraViewer.ini fájl tárolja. Az alapértelmezett beállítások visszaállításához töröld ezt a fájlt.",
     "save_message_title": "Exportálás",
     "no_loaded_spectrum": "Nincs betöltött spektrum.",
     "save_plot_title": "Kép exportálása",
@@ -238,6 +244,29 @@ ENCODING_OPTIONS = [
 ]
 ENCODING_LABEL_TO_VALUE = dict(ENCODING_OPTIONS)
 ENCODING_VALUE_TO_LABEL = {value: label for label, value in ENCODING_OPTIONS}
+
+# Acquisition-tab configuration: this is the only list of displayed fields.
+# "opus"        -> shared parameter (NSR uses the reference block first).
+# "series_opus" -> genuine per-spectrum DataSeries value when available,
+#                  otherwise the genuine shared OPUS parameter; never infer
+#                  a scan number from the SV navigation position/store_table.
+# "uuid"        -> original OPUS UID, including active Sample Parameter edits.
+# "spectrum"    -> X coordinates of the currently displayed spectrum.
+# Add/remove/reorder rows here without changing the GUI formatting code.
+ACQUISITION_FIELDS = (
+    ("UID", "Globális egyedi azonosító", "uuid"),
+    ("INS", "Műszer típusa", "opus"),
+    ("EXP", "Mérési beállításfájl", "opus"),
+    ("NSN", "Mérési sorszám", "series_opus"),
+    ("SRT", "Mérés kezdete", "series_opus"),
+    ("ERT", "Mérés vége", "series_opus"),
+    ("RES", "Felbontás (cm⁻¹)", "opus"),
+    ("NSS", "Mintamérés szkenszáma", "series_opus"),
+    ("NSR", "Háttérmérés szkenszáma", "opus"),
+    ("FIRSTX", "Első hullámszám (cm⁻¹)", "spectrum"),
+    ("LASTX", "Utolsó hullámszám (cm⁻¹)", "spectrum"),
+    ("NPOINTS", "Adatpontok száma", "spectrum"),
+)
 
 
 ABOUT_PNG_B64 = """
@@ -674,22 +703,144 @@ def extract_opus_active_parameter_metadata(path: str, metadata_encoding: str = D
         if key == "END":
             break
 
-        if key in ("SNM", "SFM") and param_type == 2:
+        # UID may also be stored as an OPUS text record. Keep the existing
+        # SNM/SFM handling untouched (including deliberately empty values).
+        if ((key in ("SNM", "SFM") and param_type == 2) or
+                (key == "UID" and param_type in (2, 3, 4))):
             raw_value = block[value_start:value_end].split(b"\x00", 1)[0]
+            text_value = raw_value.decode("latin-1", errors="replace")
 
-            if raw_value:
-                text_value = raw_value.decode("latin-1", errors="replace")
-                text_value = (
-                    decode_meta_text(text_value, metadata_encoding) or ""
-                )
-                if text_value:
-                    # If a malformed block contains a duplicate key, keep its
-                    # last structured value.
-                    result[key] = text_value
+            # Preserve intentionally empty active parameter values.
+            # An empty record is not the same as a missing record.
+            # If a duplicate key exists, keep its last structured value.
+            result[key] = decode_meta_text(text_value, metadata_encoding) or ""
 
         loc = value_end
 
     return result
+
+
+def get_opus_acquisition_parameter(opus, code: str):
+    """Return a parameter from brukeropus without scanning history/text dumps.
+
+    NSR follows opus_info_short.py: background/reference parameters first.
+    Other OPUS codes are taken from the main parameter object. Missing
+    parameters remain None rather than being inferred from another field.
+    """
+    code = str(code).lower()
+
+    def get_value(obj, name):
+        if obj is None:
+            return None
+        if isinstance(obj, dict):
+            value = obj.get(name, obj.get(name.upper()))
+        else:
+            value = getattr(obj, name, None)
+        # Some brukeropus versions may wrap values in a simple container.
+        if isinstance(value, dict):
+            return value.get("value", value.get("val", value.get("data", value)))
+        if value is not None and not isinstance(value, (str, bytes, int, float, bool)):
+            for attr in ("value", "val", "data"):
+                inner = getattr(value, attr, None)
+                if inner is not None and isinstance(inner, (str, bytes, int, float, bool)):
+                    return inner
+        if isinstance(value, np.generic):
+            return value.item()
+        if isinstance(value, (str, bytes, int, float, bool, type(None))):
+            return value
+        return str(value)  # Unknown wrapper: readable, serializable scalar
+
+    if code == "nsr":
+        reference_scans = get_value(getattr(opus, "rf_params", None), "nsr")
+        if reference_scans is not None:
+            return reference_scans
+    return get_value(getattr(opus, "params", None), code)
+
+
+def read_opus_series_acquisition(series, n_spectra: int, metadata_encoding: str = DEFAULT_METADATA_ENCODING) -> Dict[str, List[Any]]:
+    """Cache genuine, aligned per-spectrum fields from the chosen OPUS DataSeries.
+
+    Never derive NSN from row position or store_table. Reject scalar and
+    misaligned arrays: those would not identify the active spectrum reliably.
+    The small lists of Python scalars keep tab updates independent of brukeropus.
+    """
+    fields: Dict[str, List[Any]] = {}
+    for code, _label, source in ACQUISITION_FIELDS:
+        if source != "series_opus":
+            continue
+        try:
+            raw = getattr(series, code.lower(), None)
+            if raw is None:
+                continue
+            arr = np.asarray(raw)
+            if arr.ndim != 1 or len(arr) != n_spectra:
+                continue
+            values = []
+            for value in arr:
+                if isinstance(value, np.generic):
+                    value = value.item()
+                if isinstance(value, (str, bytes)):
+                    value = decode_meta_text(value, metadata_encoding)
+                if isinstance(value, bytes):
+                    value = value.decode("latin-1", errors="replace")
+                if not isinstance(value, (str, int, float, bool, type(None))):
+                    raise TypeError("Nem skaláris sorozatparaméter")
+                values.append(value)
+            fields[code] = values
+        except (AttributeError, ValueError, TypeError, OverflowError):
+            continue
+    return fields
+
+
+def current_series_acquisition_value(meta: Dict[str, Any], code: str):
+    """Get a *real* per-spectrum value, if one is stored and meaningful."""
+    series_values = meta.get("series_acquisition") or {}
+    values = series_values.get(code)
+    if not isinstance(values, (tuple, list)):
+        return None
+    try:
+        index = int(meta.get("series_index", 0))
+        value = values[index] if 0 <= index < len(values) else None
+    except (ValueError, TypeError, IndexError):
+        return None
+    # Zero in NSN/SRT/ERT/NSS denotes an unpopulated series value in some
+    # auxiliary OPUS series (e.g. 'tr'). It is not a measurement identifier.
+    if value is None or value == "":
+        return None
+    if code in {"NSN", "SRT", "ERT", "NSS"}:
+        try:
+            if float(value) == 0 or not np.isfinite(float(value)):
+                return None
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return value
+
+
+def get_current_acquisition_parameter(meta: Dict[str, Any], code: str, source: str):
+    """Used by both the GUI and the selected-spectrum JCAMP metadata export."""
+    if source == "series_opus":
+        series_value = current_series_acquisition_value(meta, code)
+        if series_value is not None:
+            return series_value
+    return (meta.get("acquisition") or {}).get(code)
+
+
+def format_acquisition_value(code: str, value) -> str:
+    """Format one display value; do not generate values for missing metadata."""
+    if value is None or value == "":
+        return UI_TEXT["acquisition_missing_value"]
+    if code in ("SRT", "ERT"):
+        # The SpectReg exporter interprets numeric SRT as Unix seconds in
+        # the local timezone. Match it, leaving unexpected formats unchanged.
+        try:
+            sec = float(value)
+            if np.isfinite(sec) and 631152000 <= sec <= 4102444800:
+                return datetime.fromtimestamp(sec).strftime("%Y-%m-%d %H:%M:%S")
+        except (ValueError, TypeError, OverflowError, OSError):
+            pass
+    if isinstance(value, bytes):
+        return value.decode("latin-1", errors="replace")
+    return str(value)
 
 
 def _decode_opus_binary_text(raw_value: bytes, metadata_encoding: str = DEFAULT_METADATA_ENCODING) -> str:
@@ -1054,6 +1205,25 @@ def read_opus_file(path: str, metadata_encoding: str = DEFAULT_METADATA_ENCODING
 
     snm = decode_meta_text(getattr(opus, "snm", "") or "", metadata_encoding) or ""
     sfm = decode_meta_text(getattr(opus, "sfm", "") or "", metadata_encoding) or ""
+    uid = get_opus_acquisition_parameter(opus, "UID")
+    if uid is None:
+        uid = getattr(opus, "uid", "")
+    uid = decode_meta_text(uid, metadata_encoding) or ""
+    if isinstance(uid, bytes):
+        uid = uid.decode("latin-1", errors="replace")
+
+    # Acquisition values are cached at load time; switching tabs or spectra
+    # does not re-open the OPUS file. The selected DataSeries also carries
+    # genuinely spectrum-specific NSN/SRT/ERT/NSS fields where provided.
+    acquisition = {}
+    for code, _label, source in ACQUISITION_FIELDS:
+        if source in ("opus", "series_opus"):
+            value = get_opus_acquisition_parameter(opus, code)
+            if isinstance(value, (str, bytes)):
+                value = decode_meta_text(value, metadata_encoding)
+            if isinstance(value, bytes):
+                value = value.decode("latin-1", errors="replace")
+            acquisition[code] = value
 
     # OPUS files may contain multiple SNM/SFM occurrences after metadata editing.
     # Read them from the active Sample Parameter block referenced by the OPUS
@@ -1065,6 +1235,8 @@ def read_opus_file(path: str, metadata_encoding: str = DEFAULT_METADATA_ENCODING
         snm = active_meta["SNM"]
     if "SFM" in active_meta:
         sfm = active_meta["SFM"]
+    if "UID" in active_meta:
+        uid = active_meta["UID"]
 
     title = os.path.basename(path)
     if sfm or snm:
@@ -1077,6 +1249,8 @@ def read_opus_file(path: str, metadata_encoding: str = DEFAULT_METADATA_ENCODING
     meta = {
         "sample_name": snm,
         "sample_form": sfm,
+        "uuid": str(uid).strip(),
+        "acquisition": acquisition,
         "data_keys": data_keys,
         "series_keys": series_keys,
         "selected_opus_key": selected_key or "",
@@ -1086,6 +1260,9 @@ def read_opus_file(path: str, metadata_encoding: str = DEFAULT_METADATA_ENCODING
 
     if series_y is not None:
         meta.update({
+            "series_acquisition": read_opus_series_acquisition(
+                spec_obj, int(series_y.shape[0]), metadata_encoding
+            ),
             "series_y": series_y,
             "series_index": 0,
             "series_count": int(series_y.shape[0]),
@@ -1262,6 +1439,10 @@ def read_jcamp(path: str, metadata_encoding: str = DEFAULT_METADATA_ENCODING) ->
                 if isinstance(base_meta, dict):
                     spec_meta["sample_name"] = str(base_meta.get("sample_name") or sample_name)
                     spec_meta["sample_form"] = str(base_meta.get("sample_form") or sample_form)
+                    spec_meta["uuid"] = str(base_meta.get("uuid") or "").strip()
+                    previous_acquisition = base_meta.get("acquisition")
+                    if isinstance(previous_acquisition, dict):
+                        spec_meta["acquisition"] = previous_acquisition
                 title = str(original.get("original_title") or title)
                 # Use the same internal INFO representation as native OPUS.
                 # The GUI does not distinguish binary OPUS INFO from SV DX INFO.
@@ -1359,7 +1540,7 @@ def _jcamp_metadata_payload(spec: Spectrum) -> Dict[str, Any]:
 
     public_meta = {}
     for key, val in meta.items():
-        if key in {"series_y", "series_store_indices", "sv_original_metadata"}:
+        if key in {"series_y", "series_store_indices", "series_acquisition", "sv_original_metadata"}:
             continue
         if isinstance(val, (str, int, float, bool, list, dict, type(None))):
             public_meta[key] = val
@@ -1372,8 +1553,17 @@ def _jcamp_metadata_payload(spec: Spectrum) -> Dict[str, Any]:
         index = int(meta.get("series_index", 0))
         store = meta.get("series_store_indices", []) or []
         public_meta["series_stored_index"] = (
-            int(store[index]) if index < len(store) else index + 1
+            int(store[index]) if 0 <= index < len(store) else index + 1
         )
+        # Export the selected spectrum's authentic acquisition values, NOT all
+        # series arrays. A DX file represents one active spectrum only.
+        selected_acquisition = dict(meta.get("acquisition") or {})
+        for code, _label, source in ACQUISITION_FIELDS:
+            if source == "series_opus":
+                selected_acquisition[code] = get_current_acquisition_parameter(
+                    meta, code, source
+                )
+        public_meta["acquisition"] = selected_acquisition
 
     return {
         "original_source_filename": os.path.basename(spec.path or ""),
@@ -1653,6 +1843,9 @@ class App(_BaseTk):
         # The editable Path field is not necessarily the accepted file-list context.
         # Preserve the last accepted/recoverable path separately for INI persistence.
         self._committed_path = self.folder_var.get().strip()
+        # Preserve the last successfully viewed file, independently of the
+        # recoverable folder/path context. This remains optional in old INIs.
+        self._last_viewed_file = self.get_setting("open", "last_file", "").strip()
         self._active_folder_path = ""
         self._excluded_large_opus_count = 0
         self._busy_depth = 0
@@ -1697,8 +1890,10 @@ class App(_BaseTk):
         self.files: List[str] = []
         self.idx: int = -1
         self.current: Optional[Spectrum] = None
-        self.info_win = None
+        self.data_win = None
+        self.data_notebook = None
         self.info_text = None
+        self.acquisition_text = None
 
         self._build_ui()
         self._bind_keys()
@@ -1837,6 +2032,7 @@ class App(_BaseTk):
             "single_file": str(bool(self.single_file_var.get())).lower(),
             "recursive": str(bool(self.recursive_var.get())).lower(),
             "last_path": last_path,
+            "last_file": self._last_viewed_file,
         }
 
         cfg["window"] = {
@@ -1917,6 +2113,15 @@ class App(_BaseTk):
             return
 
         selected, excluded = selection
+        # Prefer the last successfully viewed file only if it is still
+        # present in the rebuilt, user-approved list. Otherwise retain
+        # the established fallback (original preferred file, or first).
+        saved_file = self._last_viewed_file
+        if saved_file and any(
+            self._large_opus_path_key(item) == self._large_opus_path_key(saved_file)
+            for item in selected
+        ):
+            preferred = saved_file
         self._accept_file_list(selected, folder, preferred, excluded)
         if self.current is not None:
             if excluded:
@@ -2140,6 +2345,14 @@ class App(_BaseTk):
         self.info_btn.pack(side=tk.RIGHT, padx=(6, 4), pady=(0, 1))
         self.info_btn.state(["disabled"])
 
+        self.acquisition_btn = ttk.Button(
+            toolbar_row,
+            text=UI_TEXT["acquisition_button"],
+            command=self.show_acquisition_window,
+        )
+        self.acquisition_btn.pack(side=tk.RIGHT, padx=(4, 4), pady=(0, 1))
+        self.acquisition_btn.state(["disabled"])
+
         # JCAMP export lives in this lower row to preserve the minimum window
         # width (the navigation/metadata row above is already crowded).
         self.save_jcamp_btn = ttk.Button(
@@ -2212,6 +2425,8 @@ class App(_BaseTk):
         self.bind_all("<Control-Shift-C>", self._on_ctrl_shift_c)
         self.bind_all("<Control-i>", self._on_ctrl_i)     # info block viewer
         self.bind_all("<Control-I>", self._on_ctrl_i)
+        self.bind_all("<Control-m>", self._on_ctrl_m)     # acquisition tab
+        self.bind_all("<Control-M>", self._on_ctrl_m)
         self.bind_all("<F1>", self._on_F1)                          # about
 
     def _navigation_key_is_for_text_widget(self, event=None) -> bool:
@@ -2366,12 +2581,25 @@ class App(_BaseTk):
         #return "break"
 
     def _on_ctrl_i(self, event=None):
-        if not getattr(self, "info_btn", None):
+        self._open_data_tab_shortcut("info", event)
+        return "break"
+
+    def _on_ctrl_m(self, event=None):
+        self._open_data_tab_shortcut("acquisition", event)
+        return "break"
+
+    def _open_data_tab_shortcut(self, tab, event=None):
+        # bind_all also receives keystrokes inside the helper window.
+        # Restore focus only when shortcut originated in the main window.
+        widget = getattr(event, "widget", None)
+        was_main = (widget is not None and widget.winfo_toplevel() == self)
+        btn = self.info_btn if tab == "info" else self.acquisition_btn
+        if "disabled" in btn.state():
             return
-        self.info_btn.state(['pressed'])
-        self.info_btn.after(150, lambda: self.info_btn.state(['!pressed']))
-        self.info_btn.invoke()
-        #return "break"
+        self.show_data_window(tab, focus_window=not was_main)
+        if was_main:
+            # Keep keyboard file navigation usable without an extra mouse click.
+            self.after_idle(lambda: widget.focus_set() if widget.winfo_exists() else None)
 
     def _on_F1(self, event=None):
         if not getattr(self, "about_btn", None):
@@ -3038,7 +3266,7 @@ class App(_BaseTk):
         self.ax.set_visible(False)
         self.canvas.draw_idle()
         self.update_info_button_state()
-        self.refresh_info_window()
+        self.refresh_data_window()
         self.update_series_navigation_state()
 
     def _select_header_field_contents(self, widget):
@@ -3306,6 +3534,7 @@ class App(_BaseTk):
 
         self.redraw()
         self.update_series_navigation_state()
+        self.refresh_data_window()
 
     def series_prev(self):
         state = self.get_current_series_state()
@@ -3329,16 +3558,15 @@ class App(_BaseTk):
         return list((self.current.meta or {}).get("info_fields", []) or [])
 
     def update_info_button_state(self):
-        btn = getattr(self, "info_btn", None)
-        if btn is None:
-            return
-
-        # Both native OPUS and SpectraViewer DX expose the same INFO fields.
-        # No source-format-specific UI behavior is needed.
-        if self.get_current_info_fields():
-            btn.state(["!disabled"])
-        else:
-            btn.state(["disabled"])
+        # INFO is only available when INFO fields exist (as before).
+        # Acquisition is available for any loaded spectrum, including DX/DPT:
+        # their actual FIRSTX/LASTX/NPOINTS are always meaningful.
+        info_btn = getattr(self, "info_btn", None)
+        if info_btn is not None:
+            info_btn.state(["!disabled"] if self.get_current_info_fields() else ["disabled"])
+        acquisition_btn = getattr(self, "acquisition_btn", None)
+        if acquisition_btn is not None:
+            acquisition_btn.state(["!disabled"] if self.current is not None else ["disabled"])
 
     def _format_info_text(self, fields: List[Dict[str, str]]) -> str:
         filled = [f for f in (fields or []) if str(f.get("value", "")).strip()]
@@ -3346,60 +3574,118 @@ class App(_BaseTk):
             return UI_TEXT["info_no_block"]
         if not filled:
             return UI_TEXT["info_no_filled_fields"]
-
-        # Keep one logical INFO field per line. Long values remain intact and
-        # can be reached with the horizontal scrollbar / copied to clipboard.
         return "\n".join(
             f"{f.get('label') or f.get('code') or 'INFO'}: {f.get('value', '')}"
             for f in filled
         )
 
-    def refresh_info_window(self):
-        win = getattr(self, "info_win", None)
-        text_widget = getattr(self, "info_text", None)
-        if win is None or text_widget is None:
+    def _acquisition_field_value(self, spec: Spectrum, code: str, source: str):
+        meta = spec.meta or {}
+        if source == "uuid":
+            return meta.get("uuid")
+        if source in ("opus", "series_opus"):
+            return get_current_acquisition_parameter(meta, code, source)
+        if source == "spectrum":
+            x = np.asarray(spec.x).ravel()
+            if code == "NPOINTS":
+                return len(x)
+            if len(x):
+                if code == "FIRSTX":
+                    return str(float(x[0]))
+                if code == "LASTX":
+                    return str(float(x[-1]))
+        return None
+
+    def _format_acquisition_text(self) -> str:
+        if self.current is None:
+            return UI_TEXT["acquisition_no_spectrum"]
+        rows = []
+        for code, label, source in ACQUISITION_FIELDS:
+            value = self._acquisition_field_value(self.current, code, source)
+            rendered = format_acquisition_value(code, value)
+            rows.append(f"{code:<8}{label:<30}{rendered}")
+        return "\n".join(rows)
+
+    @staticmethod
+    def _write_readonly_text(widget, content: str):
+        if widget is None:
+            return
+        widget.configure(state="normal")
+        widget.delete("1.0", tk.END)
+        widget.insert("1.0", content)
+        widget.configure(state="disabled")
+        widget.xview_moveto(0)
+        widget.yview_moveto(0)
+
+    def refresh_data_window(self):
+        """Update BOTH tab contents regardless of the visible selected tab."""
+        win = getattr(self, "data_win", None)
+        if win is None:
             return
         try:
             if not win.winfo_exists():
-                self.info_win = None
-                self.info_text = None
+                self._forget_data_window()
                 return
         except Exception:
-            self.info_win = None
-            self.info_text = None
+            self._forget_data_window()
             return
 
         path = getattr(self.current, "path", "") if self.current is not None else ""
         fname = os.path.basename(path) if path else ""
-        title = UI_TEXT["info_window_title"]
-        if fname:
-            title += f" – {fname}"
-        win.title(title)
+        title = UI_TEXT["data_window_title"]
+        win.title(f"{title} – {fname}" if fname else title)
+        self._write_readonly_text(self.info_text,
+                                  self._format_info_text(self.get_current_info_fields()))
+        self._write_readonly_text(self.acquisition_text,
+                                  self._format_acquisition_text())
 
-        content = self._format_info_text(self.get_current_info_fields())
-        text_widget.configure(state="normal")
-        text_widget.delete("1.0", tk.END)
-        text_widget.insert("1.0", content)
-        text_widget.configure(state="disabled")
-        text_widget.xview_moveto(0)
-        text_widget.yview_moveto(0)
+    def _forget_data_window(self):
+        self.data_win = None
+        self.data_notebook = None
+        self.info_text = None
+        self.acquisition_text = None
+
+    def _select_data_tab(self, tab: str):
+        nb = self.data_notebook
+        if nb is None:
+            return
+        nb.select(0 if tab == "info" else 1)
+
+    def _change_data_tab(self, delta: int):
+        nb = self.data_notebook
+        if nb is None:
+            return "break"
+        try:
+            current_index = nb.index(nb.select())
+            nb.select((current_index + delta) % len(nb.tabs()))
+        except tk.TclError:
+            pass
+        return "break"
 
     def show_info_window(self):
-        fields = self.get_current_info_fields()
+        self.show_data_window("info")
 
-        existing = getattr(self, "info_win", None)
+    def show_acquisition_window(self):
+        self.show_data_window("acquisition")
+
+    def show_data_window(self, tab: str = "info", focus_window: bool = True):
+        """One helper Toplevel, direct entry into either of its two tabs."""
+        existing = getattr(self, "data_win", None)
         if existing is not None:
             try:
                 if existing.winfo_exists():
-                    self.refresh_info_window()
+                    self.refresh_data_window()
+                    self._select_data_tab(tab)
                     existing.lift()
-                    existing.focus_force()
+                    if focus_window:
+                        existing.focus_set()
                     return
-            except Exception:
+            except tk.TclError:
                 pass
+            self._forget_data_window()
 
         win = tk.Toplevel(self)
-        self.info_win = win
+        self.data_win = win
         win.geometry("760x430")
         win.minsize(420, 220)
 
@@ -3408,47 +3694,59 @@ class App(_BaseTk):
         except Exception:
             pass
 
-        # Intentionally not transient / always-on-top: this is a normal helper
-        # window that may sit beside or behind the main SpectraViewer window.
+        # Non-modal, same independence as the former INFO Toplevel.
         frame = ttk.Frame(win, padding=6)
         frame.pack(fill="both", expand=True)
-        frame.grid_rowconfigure(0, weight=1)
-        frame.grid_columnconfigure(0, weight=1)
+        notebook = ttk.Notebook(frame)
+        notebook.pack(fill="both", expand=True)
+        self.data_notebook = notebook
 
-        text_widget = tk.Text(
-            frame,
-            wrap="none",
-            font="TkFixedFont",
-            undo=False,
-            borderwidth=1,
-            relief="sunken",
-        )
-        yscroll = ttk.Scrollbar(frame, orient="vertical", command=text_widget.yview)
-        xscroll = ttk.Scrollbar(frame, orient="horizontal", command=text_widget.xview)
-        text_widget.configure(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
-        text_widget.bind("<Control-c>", self._copy_widget_selection_to_clipboard)
-        text_widget.bind("<Control-C>", self._copy_widget_selection_to_clipboard)
+        for label, prop in ((UI_TEXT["info_tab"], "info_text"),
+                            (UI_TEXT["acquisition_tab"], "acquisition_text")):
+            tab_frame = ttk.Frame(notebook, padding=2)
+            notebook.add(tab_frame, text=label)
+            tab_frame.grid_rowconfigure(0, weight=1)
+            tab_frame.grid_columnconfigure(0, weight=1)
+            widget = tk.Text(tab_frame, wrap="none", font="TkFixedFont", undo=False,
+                             borderwidth=1, relief="sunken", state="disabled")
+            yscroll = ttk.Scrollbar(tab_frame, orient="vertical", command=widget.yview)
+            xscroll = ttk.Scrollbar(tab_frame, orient="horizontal", command=widget.xview)
+            widget.configure(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
+            widget.grid(row=0, column=0, sticky="nsew")
+            yscroll.grid(row=0, column=1, sticky="ns")
+            xscroll.grid(row=1, column=0, sticky="ew")
+            widget.bind("<Control-c>", self._copy_widget_selection_to_clipboard)
+            widget.bind("<Control-C>", self._copy_widget_selection_to_clipboard)
+            setattr(self, prop, widget)
 
-        text_widget.grid(row=0, column=0, sticky="nsew")
-        yscroll.grid(row=0, column=1, sticky="ns")
-        xscroll.grid(row=1, column=0, sticky="ew")
-
-        self.info_text = text_widget
-
-        def close_info(event=None):
+        # Notebook traversal is enabled, plus local bindings for the read-only
+        # Text widgets; these work even if focus is inside their content.
+        notebook.enable_traversal()
+        def forward(event=None):
+            return self._change_data_tab(+1)
+        def backward(event=None):
+            return self._change_data_tab(-1)
+        for widget in (win, notebook, self.info_text, self.acquisition_text):
+            widget.bind("<Control-Tab>", forward)
+            widget.bind("<Control-Shift-Tab>", backward)
             try:
-                if win.winfo_exists():
-                    win.destroy()
-            finally:
-                self.info_win = None
-                self.info_text = None
+                widget.bind("<Control-ISO_Left_Tab>", backward)
+            except tk.TclError:
+                pass
+
+        def close_data(event=None):
+            if win.winfo_exists():
+                win.destroy()
+            self._forget_data_window()
             return "break"
 
-        win.protocol("WM_DELETE_WINDOW", close_info)
-        win.bind("<Escape>", close_info)
-        self.refresh_info_window()
+        win.protocol("WM_DELETE_WINDOW", close_data)
+        win.bind("<Escape>", close_data)
+        self.refresh_data_window()
+        self._select_data_tab(tab)
         win.lift()
-        win.focus_force()
+        if focus_window:
+            win.focus_force()
 
     def show_error_state(self, path: str, error_msg: str):
         self.current = None
@@ -3491,8 +3789,13 @@ class App(_BaseTk):
             self.status_var.set(str(path))
             self.redraw()
             self.update_info_button_state()
-            self.refresh_info_window()
+            self.refresh_data_window()
             self.update_series_navigation_state()
+            # Record only a spectrum that was actually loaded. Do not
+            # replace the last viewed file with a failed read/selection.
+            self._last_viewed_file = os.path.abspath(
+                os.path.expanduser(str(path))
+            )
             loaded = True
         except Exception as ex:
             self.show_error_state(str(path), str(ex))

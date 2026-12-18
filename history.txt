@@ -6,26 +6,32 @@
     - Navigation (Prev/Next, Home/End, PageUp/PageDown)
     - Plot controls (invert X, crosshair)
     - Export plot as image (PNG/JPG/PDF/SVG)
+
 [1.1.0] – 2026-03-02
   o Added: Window-wide drag&drop open for file/folder (TkinterDnD2).
   o Added: Multi-item drop creates an ad-hoc playlist from dropped files (and dropped folders are expanded to supported spectra).
   o Kept: Single-item drop preserves legacy behavior (file → folder context + index; folder → folder scan).
   o Internal: Robust drop parsing (Tcl splitlist + brace handling for paths with spaces).
+
 [1.1.1] – 2026-03-06
   o Add a custom file list selection option to the file dialog.
   o Adapt the user interface to new features.
   o Limit the number of files that can be scanned (warning at 500 items, disabling at 2000).
   o Indicate the occurrence of unsupported files (warning) when importing lists.
+
 [1.1.2] – 2026-03-20
   o Replacing graphic elements with unclear copyright status (e.g. "About" window and program icon) with custom-made versions.
+
 [1.1.3] – 2026-04-15
   o Standardization of the use of constants.
-[1.1.4]
+
+[1.1.4] – 2026-05-28
   o Fixed a file count limit check issue that occurred when toggling subfolder traversal on and off.
   o If the file list is too large, the program now preserves the previous valid loading state.
   o The crosshair can now be toggled on and off in the spectrum display area using the right mouse button.
   o Changed the number of files that can be scanned (warning at 5000 items, disabling at 20000).
-[1.1.5]
+
+[1.1.5] – 2026-06-15
   o Added: Single file mode for opening and viewing only one selected spectrum without loading the surrounding folder context.
   o Added: Single file mode is applied consistently to file dialog, typed path, and drag&drop workflows.
   o Changed: When single file mode is enabled, subfolder traversal is temporarily disabled while preserving its previous state.
@@ -34,7 +40,8 @@
   o Added: The user interface text has been moved to a centralized UI_TEXT dictionary to make localization cleaner and easier to maintain.
   o Added: Version 1.1.5 is preserved as a functional milestone with matching Hungarian and English UI variants. Both variants share the same program logic and differ only in the language of the user-facing text.
   o Internal: This version prepares the codebase for the first public GitHub release.
-[1.1.6]
+
+[1.1.6] – 2026-06-28
   o Added: Metadata encoding selector for changing the display decoding of spectrum metadata when needed. Supported metadata encoding options include Auto / OPUS default, Windows-1252 / Western European, Windows-1250 / Central European, UTF-8, Latin-1 / ISO-8859-1, and Latin-2 / ISO-8859-2. The metadata encoding selector affects metadata display only; spectrum files are not modified.
   o Added: INI-based settings memory using SpectraViewer.ini stored next to the program script.
   o Added: The program now saves selected user settings automatically on exit, including spectrum color, crosshair state, x-axis inversion, loading mode, window geometry, last path, and metadata encoding.
@@ -46,11 +53,12 @@
   o Internal: Version 1.1.6 extends the localized English and Hungarian UI variants while keeping the program logic synchronized.
   o Changed: The default x-axis display now follows the conventional FTIR direction while the Invert X option is off; enabling Invert X switches to the opposite axis direction.
   o Fixed: OPUS metadata display now prefers the latest ParameterEditor SNM/SFM values when available, matching the metadata shown by OPUS after parameter editing.
-[1.1.7]
+
+[1.1.7] – 2026-07-01
   o Fixed OPUS metadata parsing so that reverted ParameterEditor / macro edits in the file history are no longer displayed as active metadata.
   o Active Sample Name and Sample Form values are now read from OPUS parameter records instead of COMMAND_LINE history entries.
 
-[1.1.8]
+[1.1.8] – 2026-09-13
   o Added: OPUS DataSeries support for multi-spectrum files, including line-mapping and FPA composite measurements.
   o Added: Sequential browsing within OPUS DataSeries using dedicated Previous/Next series controls and the Up/Down arrow keys.
   o Added: Processed OPUS spectral-type support for Absorbance, Transmittance, Reflectance, and Kubelka–Munk data; supported DataSeries are preferred over auxiliary single-channel blocks when present.
@@ -67,11 +75,13 @@
   o Added: Ctrl+I shortcut for the INFO viewer; keyboard shortcut documentation now distinguishes file-list navigation from DataSeries navigation.
   o Updated: About text and supported-format description now reflect arbitrary numeric OPUS extensions and the expanded keyboard shortcuts.
   o Added: English and Hungarian user manuals updated for version 1.1.8.
-[1.1.9]
+
+[1.1.9] – 2026-09-16
   o Fixed: Active Sample Name / Sample Form detection in edited OPUS files now reads the values from the active Sample Parameter block referenced by the OPUS file directory instead of relying on the physical order of SNM/SFM records in the file.
   o Fixed: Obsolete SNM/SFM values retained in original parameter blocks or file history are no longer displayed as active metadata.
   o Improved: Files restored using OPUS Undo Changes are handled correctly even when traces of the reverted metadata edits remain in the file history.
-[1.2.0]
+
+[1.2.0] – 2026-11-17
   o Added: JCAMP-DX 5.01 spectrum export to .dx, available for the currently displayed spectrum and for individual spectra selected from compatible OPUS DataSeries files.
   o Added: XYDATA / XYPOINTS export representations to accommodate compatible spectral data layouts.
   o Added: SpectraViewer-specific compressed and encoded INFO metadata in exported JCAMP-DX files; SpectraViewer can recover these fields, including Unicode characters, when the files are reopened. Other applications are not expected to interpret this extension.
@@ -82,5 +92,18 @@
   o Improved: When no spectrum is displayed, the empty plot no longer shows axes, axis labels, or tick marks; these return when a spectrum is loaded successfully.
   o Improved: Error handling distinguishes certain locked or inaccessible files from other input failures.
   o Added: A 100 MiB hard limit for loading native OPUS files, independently of the configurable large-file warning threshold.
-  o Changed: For folder and file-list scans containing large OPUS files, the warning offers three choices: load the complete eligible file list, load only files below the configured warning threshold, or cancel. Files above the hard limit are excluded in all cases.
+  o Changed: For folder and file-list scans containing large OPUS files, the warning offers three choices: load the complete eligible file list, load only files below the configured warning threshold, or cancel. Files above the 100 MiB hard limit may still appear in the complete list, but cannot be opened.
   o Updated: English and Hungarian user interfaces and manuals for version 1.2.0.
+
+[1.2.1] – 2026-12-18
+  o Added: Shared, non-modal Spectrum Data window with INFO and MEAS tabs. The existing INFO viewer has been integrated into the new two-tab window; text remains read-only, selectable, and copyable.
+  o Added: INFO and MEAS buttons open the corresponding tabs; Ctrl+I opens INFO and the new Ctrl+M shortcut opens MEAS. Ctrl+Tab / Ctrl+Shift+Tab switch tabs when the data window has focus.
+  o Improved: The open Spectrum Data window updates automatically when changing files or stepping through OPUS DataSeries spectra, without changing the selected tab.
+  o Added: MEAS display of available acquisition and spectrum information: OPUS UID (UUID), instrument type (INS), experiment file (EXP), measurement number (NSN), start/end time (SRT/ERT), resolution (RES), sample/background scan counts (NSS/NSR), actual spectral X endpoints (FIRSTX/LASTX), and point count (NPOINTS). Missing information is indicated explicitly.
+  o Improved: For OPUS DataSeries, genuine per-spectrum NSN, SRT, ERT, and NSS values are used when available. NSN is never inferred from the spectrum's position in the series; absent values are not fabricated.
+  o Improved: Background scan count (NSR) is preferentially taken from reference/background parameters. FIRSTX and LASTX represent the selected spectrum's actual X coordinates, not necessarily the OPUS LFQ/HFQ acquisition limits.
+  o Added: Available acquisition metadata, including the selected spectrum's UUID and original per-spectrum parameters, are preserved in SpectraViewer-specific compressed metadata when exporting JCAMP-DX. These values can be recovered in the MEAS tab when the exported file is reopened in SpectraViewer.
+  o Fixed: Intentionally cleared active OPUS Sample Name (SNM) and Sample Form (SFM) fields no longer show obsolete values left elsewhere in the OPUS container. Verified against metadata edits and Undo behavior.
+  o Added: The [open] section of SpectraViewer.ini now stores last_file (full path to the last viewed spectrum), in addition to last_path. On startup, the program rebuilds the saved folder context and selects that file if it remains in the eligible, user-approved list.
+  o Improved: If last_file is missing or excluded by the current list or large-OPUS filtering rules, startup falls back to the existing selection behavior without an additional error. Ad-hoc lists assembled from unrelated folders are still not preserved or reconstructed in full.
+  o Updated: Matching English and Hungarian interfaces, keyboard-shortcut help, and user manuals for version 1.2.1, including the unified MEAS tab name and the new startup restoration behavior.

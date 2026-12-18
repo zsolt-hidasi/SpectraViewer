@@ -1,20 +1,22 @@
 cff-version: 1.2.0
 message: "If you use SpectraViewer in your work, please cite it using the metadata from this file."
 title: "SpectraViewer"
-version: "1.2.0"
+version: "1.2.1"
 doi: "10.5281/zenodo.20715098"
-date-released: 2026-11-17
+date-released: 2026-12-18
 type: software
 authors:
   - family-names: "Hidasi"
     given-names: "Zsolt"
 abstract: >-
-  SpectraViewer is a lightweight spectrum browser for quickly opening,
-  viewing, and browsing supported spectrum files, including OPUS native
-  spectrum files, JCAMP-DX files, and DPT data point tables. It also
-  supports exporting spectra as JCAMP-DX files. It is intended for fast
-  visual inspection and navigation through spectrum collections,
-  not for spectral processing or data manipulation.
+  SpectraViewer is a lightweight desktop application for opening, viewing,
+  and browsing supported spectrum files, including native OPUS files,
+  JCAMP-DX files, and DPT data point tables. It supports OPUS DataSeries
+  navigation, the display of available INFO and acquisition metadata,
+  and export of selected spectra as JCAMP-DX files with preservation of
+  available metadata. It is intended for fast visual inspection and
+  navigation through spectrum collections, not for spectral processing
+  or data manipulation.
 keywords:
   - Spectroscopy
   - Spectrum viewer
